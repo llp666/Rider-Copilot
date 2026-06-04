@@ -1,0 +1,415 @@
+version: "3.9"
+
+# ── shared env fragment ────────────────────────────────────────────────────────
+x-otel-env: &otel_env
+  NOWGO_OTEL_ENABLED: "1"
+  NOWGO_OTEL_ENDPOINT: http://otel-collector:4318
+  NOWGO_OTEL_SERVICE_NAME: "${SERVICE_NAME:-nowgo-svc}"
+
+x-common: &common
+  restart: unless-stopped
+  networks:
+    - nowgo
+
+networks:
+  nowgo:
+    driver: bridge
+
+# ── volumes ───────────────────────────────────────────────────────────────────
+volumes:
+  redis_data:
+  pg_data:
+  prometheus_data:
+  grafana_data:
+
+# ─────────────────────────────────────────────────────────────────────────────
+services:
+
+  # ── Infrastructure ──────────────────────────────────────────────────────────
+  redis:
+    <<: *common
+    image: redis:7-alpine
+    container_name: nowgo-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres:
+    <<: *common
+    image: postgres:16-alpine
+    container_name: nowgo-postgres
+    environment:
+      POSTGRES_USER: nowgo
+      POSTGRES_PASSWORD: nowgo
+      POSTGRES_DB: nowgo
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nowgo"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Observability stack ──────────────────────────────────────────────────────
+  otel-collector:
+    <<: *common
+    image: otel/opentelemetry-collector-contrib:0.102.0
+    container_name: nowgo-otel-collector
+    command: ["--config=/etc/otel-collector-config.yaml"]
+    volumes:
+      - ./otel-collector-config.yaml:/etc/otel-collector-config.yaml:ro
+    ports:
+      - "4317:4317"   # OTLP gRPC
+      - "4318:4318"   # OTLP HTTP
+      - "8888:8888"   # Prometheus metrics from collector itself
+    depends_on:
+      - prometheus
+
+  prometheus:
+    <<: *common
+    image: prom/prometheus:v2.52.0
+    container_name: nowgo-prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "9090:9090"
+
+  grafana:
+    <<: *common
+    image: grafana/grafana:10.4.2
+    container_name: nowgo-grafana
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: nowgo
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/datasources:/etc/grafana/provisioning/datasources:ro
+    ports:
+      - "3001:3000"
+    depends_on:
+      - prometheus
+
+  # ── Micro-services ───────────────────────────────────────────────────────────
+  intent-service:
+    <<: *common
+    build:
+      context: ../../
+      dockerfile: infra/docker/Dockerfile.service
+      args:
+        SERVICE_DIR: apps/backend/services/intent-service
+    container_name: nowgo-intent
+    environment:
+      <<: *otel_env
+      NOWGO_OTEl_SERVICE_NAME: intent-service
+    ports:
+      - "8101:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  recall-service:
+    <<: *common
+    build:
+      context: ../../
+      dockerfile: infra/docker/Dockerfile.service
+      args:
+        SERVICE_DIR: apps/backend/services/recall-service
+    container_name: nowgo-recall
+    environment:
+      <<: *otel_env
+      NOWGO_OTEl_SERVICE_NAME: recall-service
+    ports:
+      - "8102:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  ranking-service:
+    <<: *common
+    build:
+      context: ../../
+      dockerfile: infra/docker/Dockerfile.service
+      args:
+        SERVICE_DIR: apps/backend/services/ranking-service
+    container_name: nowgo-ranking
+    environment:
+      <<: *otel_env
+      NOWGO_OTEl_SERVICE_NAME: ranking-service
+    ports:
+      - "8103:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  constraint-service:
+    <<: *common
+    build:
+      context: ../../
+      dockerfile: infra/docker/Dockerfile.service
+      args:
+        SERVICE_DIR: apps/backend/services/constraint-service
+    container_name: nowgo-constraint
+    environment:
+      <<: *otel_env
+      NOWGO_OTEl_SERVICE_NAME: constraint-service
+    ports:
+      - "8104:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  replan-service:
+    <<: *common
+    build:
+      context: ../../
+      dockerfile: infra/docker/Dockerfile.service
+      args:
+        SERVICE_DIR: apps/backend/services/replan-service
+    container_name: nowgo-replan
+    environment:
+      <<: *otel_env
+      NOWGO_OTEl_SERVICE_NAME: replan-service
+    ports:
+      - "8105:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  planner-service:
+    <<: *common
+    build:
+      context: ../../
+      dockerfile: infra/docker/Dockerfile.service
+      args:
+        SERVICE_DIR: apps/backend/services/planner-service
+    container_name: nowgo-planner
+    environment:
+      <<: *otel_env
+      NOWGO_OTEl_SERVICE_NAME: planner-service
+    ports:
+      - "8106:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  conversation-service:
+    <<: *common
+    build:
+      context: ../../
+      dockerfile: infra/docker/Dockerfile.service
+      args:
+        SERVICE_DIR: apps/backend/services/conversation-service
+    container_name: nowgo-conversation
+    environment:
+      <<: *otel_env
+      NOWGO_REDIS_URL: redis://redis:6379/0
+      NOWGO_OTEl_SERVICE_NAME: conversation-service
+    depends_on:
+      redis:
+        condition: service_healthy
+    ports:
+      - "8200:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  observability-service:
+    <<: *common
+    build:
+      context: ../../
+      dockerfile: infra/docker/Dockerfile.service
+      args:
+        SERVICE_DIR: apps/backend/services/observability-service
+    container_name: nowgo-observability
+    ports:
+      - "8201:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  tool-service:
+    <<: *common
+    build:
+      context: ../../
+      dockerfile: infra/docker/Dockerfile.service
+      args:
+        SERVICE_DIR: apps/backend/services/tool-service
+    container_name: nowgo-tool
+    ports:
+      - "8300:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  memory-service:
+    <<: *common
+    build:
+      context: ../../
+      dockerfile: infra/docker/Dockerfile.service
+      args:
+        SERVICE_DIR: apps/backend/services/memory-service
+    container_name: nowgo-memory
+    environment:
+      <<: *otel_env
+      NOWGO_REDIS_URL: redis://redis:6379/0
+      NOWGO_PG_DSN: "postgresql://nowgo:nowgo@postgres:5432/nowgo"
+      NOWGO_OTEl_SERVICE_NAME: memory-service
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8400:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  profile-service:
+    <<: *common
+    build:
+      context: ../../
+      dockerfile: infra/docker/Dockerfile.service
+      args:
+        SERVICE_DIR: apps/backend/services/profile-service
+    container_name: nowgo-profile
+    environment:
+      NOWGO_PG_DSN: "postgresql://nowgo:nowgo@postgres:5432/nowgo"
+      NOWGO_REDIS_URL: "redis://redis:6379/0"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "8401:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  agent-orchestrator-service:
+    <<: *common
+    build:
+      context: ../../
+      dockerfile: infra/docker/Dockerfile.service
+      args:
+        SERVICE_DIR: apps/backend/services/agent-orchestrator-service
+    container_name: nowgo-orchestrator
+    environment:
+      <<: *otel_env
+      NOWGO_OTEl_SERVICE_NAME: agent-orchestrator-service
+      NOWGO_STORAGE_BACKEND: memory
+      NOWGO_PIPELINE_MODE: local
+      NOWGO_INTENT_SERVICE_URL: http://intent-service:8000
+      NOWGO_RECALL_SERVICE_URL: http://recall-service:8000
+      NOWGO_RANKING_SERVICE_URL: http://ranking-service:8000
+      NOWGO_CONSTRAINT_SERVICE_URL: http://constraint-service:8000
+      NOWGO_REPLAN_SERVICE_URL: http://replan-service:8000
+      NOWGO_CONVERSATION_SERVICE_URL: http://conversation-service:8000
+      NOWGO_TOOL_SERVICE_URL: http://tool-service:8000
+      NOWGO_MEMORY_SERVICE_URL: http://memory-service:8000
+      NOWGO_PROFILE_SERVICE_URL: http://profile-service:8000
+      NOWGO_OBSERVABILITY_URL: http://observability-service:8000
+      # LLM: mock | qwen (DashScope)
+      NOWGO_LLM_BACKEND: "${NOWGO_LLM_BACKEND:-mock}"
+      DASHSCOPE_API_KEY: "${DASHSCOPE_API_KEY:-}"
+      NOWGO_QWEN_API_KEY: "${NOWGO_QWEN_API_KEY:-}"
+      DASHSCOPE_MODEL: "${DASHSCOPE_MODEL:-qwen-max}"
+      DASHSCOPE_API_BASE: "${DASHSCOPE_API_BASE:-https://dashscope.aliyuncs.com/compatible-mode/v1}"
+    depends_on:
+      intent-service:
+        condition: service_healthy
+      recall-service:
+        condition: service_healthy
+      tool-service:
+        condition: service_healthy
+      conversation-service:
+        condition: service_healthy
+      observability-service:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/healthz"]
+      interval: 20s
+      timeout: 8s
+      retries: 5
+
+  gateway-service:
+    <<: *common
+    build:
+      context: ../../
+      dockerfile: infra/docker/Dockerfile.service
+      args:
+        SERVICE_DIR: apps/backend/services/gateway-service
+    container_name: nowgo-gateway
+    environment:
+      <<: *otel_env
+      NOWGO_OTEl_SERVICE_NAME: gateway-service
+      NOWGO_ORCHESTRATOR_URL: http://agent-orchestrator-service:8000
+      NOWGO_OBSERVABILITY_URL: http://observability-service:8000
+      NOWGO_AUTH_ENABLED: "false"
+      # § 8.12 Rate limiting — tokens/second and burst capacity per IP
+      NOWGO_RATE_LIMIT_RPS: "${NOWGO_RATE_LIMIT_RPS:-10}"
+      NOWGO_RATE_LIMIT_BURST: "${NOWGO_RATE_LIMIT_BURST:-20}"
+    depends_on:
+      agent-orchestrator-service:
+        condition: service_healthy
+      observability-service:
+        condition: service_healthy
+    ports:
+      - "8080:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  # ── Frontend (production build) ───────────────────────────────────────────────
+  frontend:
+    <<: *common
+    build:
+      context: ../../apps/frontend
+      dockerfile: ../../infra/docker/Dockerfile.frontend
+    container_name: nowgo-frontend
+    environment:
+      VITE_API_BASE_URL: http://gateway-service:8000
+    depends_on:
+      - gateway-service
+    ports:
+      - "3000:80"

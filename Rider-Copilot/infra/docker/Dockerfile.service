@@ -1,0 +1,68 @@
+# NowGo AI — Universal Python microservice image
+# Build arg: SERVICE_DIR (e.g. apps/backend/services/intent-service)
+#
+# Strategy: install from workspace root pyproject.toml so all services share
+# a single locked dep-set. Service-specific extras are handled by pip
+# installing them in the service's own pyproject.toml if present.
+
+FROM python:3.12-slim AS base
+
+# System deps needed by some packages (psycopg, cryptography…)
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        gcc libpq-dev curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# ── Stage 1: install Python deps ──────────────────────────────────────────────
+FROM base AS deps
+
+ARG SERVICE_DIR
+ENV SERVICE_DIR=${SERVICE_DIR}
+
+WORKDIR /workspace
+
+# Copy workspace manifest so pip/uv can resolve deps
+COPY pyproject.toml uv.lock* ./
+
+# Install uv then sync the workspace deps into /workspace/.venv
+# Falls back to explicit pip install if uv workspace sync fails (e.g. lock mismatch)
+RUN pip install --no-cache-dir uv==0.7.3 && \
+    uv venv .venv && \
+    (uv pip install --python .venv/bin/python \
+        fastapi "uvicorn[standard]" pydantic httpx redis \
+        "psycopg[binary]" python-dotenv \
+        langchain langgraph \
+        opentelemetry-api opentelemetry-sdk \
+        opentelemetry-exporter-otlp-proto-http \
+        opentelemetry-instrumentation-fastapi \
+        opentelemetry-instrumentation-httpx \
+    )
+
+# ── Stage 2: service runtime image ────────────────────────────────────────────
+FROM base AS runtime
+
+ARG SERVICE_DIR
+ENV SERVICE_DIR=${SERVICE_DIR}
+ENV PYTHONPATH=/app
+ENV PATH="/app/.venv/bin:${PATH}"
+
+WORKDIR /app
+
+# Copy the virtual-env built in the deps stage
+COPY --from=deps /workspace/.venv /app/.venv
+
+# Copy service source code
+COPY ${SERVICE_DIR}/app /app/app
+
+# If the service ships extra requirements, install them now
+COPY ${SERVICE_DIR}/requirements*.txt /tmp/svc-reqs/ 2>/dev/null || true
+RUN if ls /tmp/svc-reqs/*.txt 1>/dev/null 2>&1; then \
+        pip install --no-cache-dir -r /tmp/svc-reqs/*.txt; \
+    fi
+
+# Health-check via curl (installed in base stage)
+HEALTHCHECK --interval=20s --timeout=8s --start-period=15s --retries=3 \
+    CMD curl -f http://localhost:8000/healthz || exit 1
+
+EXPOSE 8000
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", \
+     "--workers", "1", "--log-level", "info"]

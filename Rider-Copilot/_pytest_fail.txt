@@ -1,0 +1,152 @@
+﻿============================= test session starts =============================
+platform win32 -- Python 3.13.12, pytest-9.0.3, pluggy-1.6.0 -- D:\Agent\NowGo_AI\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: D:\Agent\NowGo_AI
+configfile: pyproject.toml
+plugins: anyio-4.13.0, langsmith-0.7.35
+collecting ... collected 7 items
+
+tests/test_agent_graph.py::TestClarifyEndpoint::test_incomplete_query_returns_clarify PASSED [ 14%]
+tests/test_agent_graph.py::TestClarifyEndpoint::test_complete_query_no_missing_slots PASSED [ 28%]
+tests/test_agent_graph.py::TestLangGraphPlan::test_plan_has_explanation FAILED [ 42%]
+tests/test_agent_graph.py::TestLangGraphPlan::test_plan_categories_complete FAILED [ 57%]
+tests/test_agent_graph.py::TestLangGraphPlan::test_plan_route_summary_positive FAILED [ 71%]
+tests/test_agent_graph.py::TestFullMVPLoop::test_clarify_then_plan_then_replan_then_feedback FAILED [ 85%]
+tests/test_e2e_pipeline.py::TestRecallRankingConstraintPipeline::test_tight_budget_still_returns_steps FAILED [100%]
+
+================================== FAILURES ===================================
+_________________ TestLangGraphPlan.test_plan_has_explanation _________________
+
+self = <test_agent_graph.TestLangGraphPlan object at 0x00000134FFDC4F50>
+
+    def test_plan_has_explanation(self) -> None:
+        r = client.post(
+            "/api/route/plan",
+            json={"user_id": "u_g1", "query": "预算150 2小时 轻松"},
+        )
+        assert r.status_code == 200
+        data = r.json()
+        assert data["status"] == "success"
+        assert data.get("explanation"), "explanation must be non-empty"
+>       assert len(data["steps"]) == 3
+E       assert 0 == 3
+E        +  where 0 = len([])
+
+tests\test_agent_graph.py:44: AssertionError
+------------------------------ Captured log call ------------------------------
+WARNING  app.services.pipeline:pipeline.py:83 amap poi-recall failed http=503 body=
+_______________ TestLangGraphPlan.test_plan_categories_complete _______________
+
+self = <test_agent_graph.TestLangGraphPlan object at 0x00000134FFDC5090>
+
+    def test_plan_categories_complete(self) -> None:
+        r = client.post(
+            "/api/route/plan",
+            json={"user_id": "u_g2", "query": "2小时 预算150"},
+        )
+        assert r.status_code == 200
+        cats = {s["type"] for s in r.json()["steps"]}
+>       assert cats == {"dinner", "walk", "coffee"}
+E       AssertionError: assert set() == {'coffee', 'dinner', 'walk'}
+E         
+E         Extra items in the right set:
+E         'coffee'
+E         'dinner'
+E         'walk'
+E         
+E         Full diff:...
+E         
+E         ...Full output truncated (6 lines hidden), use '-vv' to show
+
+tests\test_agent_graph.py:53: AssertionError
+------------------------------ Captured log call ------------------------------
+WARNING  app.services.pipeline:pipeline.py:83 amap poi-recall failed http=503 body=
+_____________ TestLangGraphPlan.test_plan_route_summary_positive ______________
+
+self = <test_agent_graph.TestLangGraphPlan object at 0x00000134FFA095B0>
+
+    def test_plan_route_summary_positive(self) -> None:
+        r = client.post(
+            "/api/route/plan",
+            json={"user_id": "u_g3", "query": "1小时 预算80"},
+        )
+        assert r.status_code == 200
+        summary = r.json()["route_summary"]
+>       assert summary["duration"] > 0
+E       assert 0 > 0
+
+tests\test_agent_graph.py:62: AssertionError
+------------------------------ Captured log call ------------------------------
+WARNING  app.services.pipeline:pipeline.py:83 amap poi-recall failed http=503 body=
+______ TestFullMVPLoop.test_clarify_then_plan_then_replan_then_feedback _______
+
+self = <test_agent_graph.TestFullMVPLoop object at 0x00000134FFDC51D0>
+
+    def test_clarify_then_plan_then_replan_then_feedback(self) -> None:
+        # Step 1: clarify
+        clarify_r = client.post(
+            "/api/route/clarify",
+            json={"user_id": "u_loop", "query": "想出去走走，预算100 2小时"},
+        )
+        assert clarify_r.status_code == 200
+    
+        # Step 2: plan
+        plan_r = client.post(
+            "/api/route/plan",
+            json={"user_id": "u_loop", "query": "2小时 预算100 轻松"},
+        )
+        assert plan_r.status_code == 200
+        plan = plan_r.json()
+        task_id = plan["task_id"]
+        assert plan["explanation"]
+    
+        # Step 3: replan (replace dinner)
+>       dinner = next(s for s in plan["steps"] if s["type"] == "dinner")
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       StopIteration
+
+tests\test_agent_graph.py:86: StopIteration
+------------------------------ Captured log call ------------------------------
+WARNING  app.services.pipeline:pipeline.py:83 amap poi-recall failed http=503 body=
+__ TestRecallRankingConstraintPipeline.test_tight_budget_still_returns_steps __
+
+self = <test_e2e_pipeline.TestRecallRankingConstraintPipeline object at 0x00000134FE0B03E0>
+recall = <starlette.testclient.TestClient object at 0x0000013481BF0910>
+ranking = <starlette.testclient.TestClient object at 0x0000013481BF0E10>
+constraint = <starlette.testclient.TestClient object at 0x0000013481AC9CD0>
+
+    def test_tight_budget_still_returns_steps(self, recall, ranking, constraint):
+>       result, _ = self._run(recall, ranking, constraint, budget=30, duration=60)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests\test_e2e_pipeline.py:214: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <test_e2e_pipeline.TestRecallRankingConstraintPipeline object at 0x00000134FE0B03E0>
+recall = <starlette.testclient.TestClient object at 0x0000013481BF0910>
+ranking = <starlette.testclient.TestClient object at 0x0000013481BF0E10>
+constraint = <starlette.testclient.TestClient object at 0x0000013481AC9CD0>
+
+    def _run(self, recall, ranking, constraint, *, budget=150, duration=120, vibe="轻松"):
+        cands = recall.post(
+            "/recall/search", json={"budget": budget, "duration": duration, "vibe": vibe}
+        ).json()["items"]
+>       assert len(cands) >= 3
+E       AssertionError: assert 2 >= 3
+E        +  where 2 = len([{'area': '国贸', 'avg_price': 0, 'category': 'walk', 'eta_minutes': 5, ...}, {'area': '三里屯', 'avg_price': 0, 'category': 'walk', 'eta_minutes': 4, ...}])
+
+tests\test_e2e_pipeline.py:186: AssertionError
+============================== warnings summary ===============================
+.venv\Lib\site-packages\_pytest\config\__init__.py:1434
+  D:\Agent\NowGo_AI\.venv\Lib\site-packages\_pytest\config\__init__.py:1434: PytestConfigWarning: Unknown config option: env
+  
+    self._warn_or_fail_if_strict(f"Unknown config option: {key}\n")
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED tests/test_agent_graph.py::TestLangGraphPlan::test_plan_has_explanation
+FAILED tests/test_agent_graph.py::TestLangGraphPlan::test_plan_categories_complete
+FAILED tests/test_agent_graph.py::TestLangGraphPlan::test_plan_route_summary_positive
+FAILED tests/test_agent_graph.py::TestFullMVPLoop::test_clarify_then_plan_then_replan_then_feedback
+FAILED tests/test_e2e_pipeline.py::TestRecallRankingConstraintPipeline::test_tight_budget_still_returns_steps
+============== 5 failed, 2 passed, 1 warning in 64.81s (0:01:04) ==============

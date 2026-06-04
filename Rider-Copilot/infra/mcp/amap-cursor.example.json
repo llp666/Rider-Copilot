@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "amap-maps": {
+      "type": "streamable_http",
+      "url": "https://mcp.api-inference.modelscope.net/5f9071c0762d49/mcp"
+    }
+  }
+}

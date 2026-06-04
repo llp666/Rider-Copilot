@@ -1,0 +1,50 @@
+[project]
+name = "nowgo-ai"
+version = "0.1.0"
+description = "NowGo AI local route planning system"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.136.1",
+    "httpx>=0.28.1",
+    "mcp>=1.12.0",
+    "openai>=1.60.0",
+    "langchain>=1.2.15",
+    "langgraph>=1.1.9",
+    "opentelemetry-api>=1.41.0",
+    "opentelemetry-exporter-otlp-proto-http>=1.41.0",
+    "opentelemetry-instrumentation-fastapi>=0.62b0",
+    "opentelemetry-instrumentation-httpx>=0.62b0",
+    "opentelemetry-sdk>=1.41.0",
+    "psycopg-binary>=3.3.3",
+    "psycopg-pool>=3.3.0",
+    "psycopg[binary]>=3.3.3",
+    "pydantic>=2.13.3",
+    "pydantic-settings>=2.12.0",
+    "python-dotenv>=1.2.2",
+    "redis>=7.4.0",
+    "uvicorn[standard]>=0.46.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+env = [
+    "NOWGO_PIPELINE_MODE=local",
+    "NOWGO_STORAGE_BACKEND=memory",
+    "NOWGO_LLM_BACKEND=mock",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.1",
+    "pytest-env>=1.1.5",
+    "pytest>=9.0.3",
+]

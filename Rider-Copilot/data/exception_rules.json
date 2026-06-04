@@ -1,0 +1,37 @@
+{
+  "MERCHANT_DELAYED": {
+    "severity": "medium",
+    "replan_strategy": "DELIVER_FIRST_PICKUP_LATER",
+    "need_replan": true
+  },
+  "USER_ADDRESS_CHANGED": {
+    "severity": "high",
+    "replan_strategy": "FULL_RECOMPUTE",
+    "need_replan": true
+  },
+  "ROUTE_DEVIATED": {
+    "severity": "high",
+    "replan_strategy": "FULL_RECOMPUTE",
+    "need_replan": true
+  },
+  "USER_UNREACHABLE": {
+    "severity": "medium",
+    "replan_strategy": "LOCAL_REPAIR",
+    "need_replan": true
+  },
+  "NEW_ORDER_INSERTED": {
+    "severity": "medium",
+    "replan_strategy": "NEW_ORDER_INSERT",
+    "need_replan": true
+  },
+  "VEHICLE_ISSUE": {
+    "severity": "high",
+    "replan_strategy": "FULL_RECOMPUTE",
+    "need_replan": true
+  },
+  "RIDER_MANUAL_REQUEST": {
+    "severity": "low",
+    "replan_strategy": "LOCAL_REPAIR",
+    "need_replan": false
+  }
+}

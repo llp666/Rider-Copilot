@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "amap-maps": {
+      "type": "streamable_http",
+      "url": "https://mcp.api-inference.modelscope.net/5f9071c0762d49/mcp"
+    },
+    "howtocook-mcp": {
+      "type": "streamable_http",
+      "url": "https://mcp.api-inference.modelscope.net/2a4db44a0d7841/mcp"
+    }
+  }
+}

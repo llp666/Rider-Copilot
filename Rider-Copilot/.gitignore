@@ -1,0 +1,24 @@
+# 本地密钥与覆盖配置（勿提交）
+.env
+.env.local
+.env.*.local
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# 构建与 IDE
+dist/
+build/
+*.egg-info/
+.idea/
+.vscode/
+*.swp
+
+# 前端
+apps/frontend/node_modules/
+apps/frontend/dist/
